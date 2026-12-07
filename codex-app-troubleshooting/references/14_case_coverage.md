@@ -105,6 +105,7 @@
 | Q06 | 镜像可能稍晚同步最新版本 | [18](18_slow_npm_installation.md)，对比两个源的 tag，核对目标平台包是否已同步。等待同步或使用可达的官方源 |
 | Q07 | npm 全局安装在解包阶段被中断，平台包只有 `vendor/`、缺 `package.json`，原生二进制已能报版本但包装器仍报 `Missing optional dependency` | [18](18_slow_npm_installation.md)，按半成品指纹、`verbose exit 1` 且无 error 行的日志特征区分解包中断与下载失败，再清残留重装 |
 | Q08 | 企业 HTTP 代理下 npm 从镜像下载平台包约 1 MB/s，同机 `curl` 采样同一 tarball 达 5 MB/s 以上 | [18](18_slow_npm_installation.md)，用 tarball 速度采样区分源慢与代理慢，避免反复更换 registry |
+| R01 | Windows standalone CLI `0.174.0` 启动报 `failed to open daemon process` / `os error 5`，两条后台 PID 记录已过期 | [04](04_managed_cli_and_installation.md) 覆盖 `--no-daemon` 临时绕过、PID 和创建时间比对、仅改名备份过期记录，以及后台和普通启动验收 |
 
 ## 文件级完整清单
 

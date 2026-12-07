@@ -77,6 +77,73 @@ codex --version
 - npm 安装或更新慢、下载卡住时，读取 [18：npm 安装下载排障](18_slow_npm_installation.md)。先对照 registry 元数据、平台包下载和本地安装三个阶段，再按证据临时选择可信镜像、检查代理或处理残留。
 - 安装成功后执行 `hash -r`、`command -v codex`、`codex --version`，并核对 App 实际入口；终端 CLI 更新不等于 App 内置版本更新。
 
+## Windows CLI 的 daemon 启动报错
+
+原生 Windows 下运行 `codex`、`codex resume` 或 `codex fork` 时，如果出现 `failed to open daemon process` 和 `Access is denied` / `拒绝访问 (os error 5)`，先记下 `Get-Command codex` 和 `codex --version` 的结果。需要立即继续工作时，可在原命令上加 `--no-daemon`，保留 `resume` 或 `fork` 的原有参数，例如 `codex resume --last --no-daemon`。这次运行会绕过共享后台。参考 [CLI 命令文档](https://learn.chatgpt.com/docs/developer-commands?surface=cli)。
+
+### 核对 PID 记录
+
+Windows 可能把旧 daemon 的 PID 分配给别的进程。如果当前用户无法打开该进程用于识别，受影响版本会在比对启动时间前返回错误 5。仅凭错误码或进程路径不可读，无法判断记录是否过期。参考 [0.174.0 的 Windows 进程检查](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/app-server-daemon/src/backend/windows.rs)、[PID 校验](https://github.com/openai/codex/blob/rust-v0.174.0/codex-rs/app-server-daemon/src/backend/pid.rs)及 [上游案例 #54569](https://github.com/openai/codex/issues/54569)。
+
+在原启动用户的 PowerShell 中读取记录，优先使用故障入口继承的 `CODEX_HOME`。以下命令展示记录和实际进程的创建时间，均使用 Windows FILETIME。CIM 的时间精度是微秒，FILETIME 的单位是 100 纳秒。
+
+```powershell
+$codexHome = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { Join-Path $env:USERPROFILE '.codex' }
+$daemonDir = Join-Path $codexHome 'app-server-daemon'
+$pidRecords = @{}
+
+foreach ($name in 'daemon.pid', 'daemon-updater.pid') {
+    $path = Join-Path $daemonDir $name
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf -ErrorAction Stop)) { continue }
+
+    $recordJson = Get-Content -LiteralPath $path -Raw -ErrorAction Stop
+    $record = $recordJson | ConvertFrom-Json -ErrorAction Stop
+    $recordedPid = 0
+    if (-not [int]::TryParse([string]$record.pid, [ref]$recordedPid) -or $recordedPid -le 0) {
+        throw "Invalid PID in $name"
+    }
+
+    $process = Get-CimInstance Win32_Process -Filter "ProcessId = $recordedPid" -ErrorAction Stop
+    $pidRecords[$name] = $recordJson
+    [pscustomobject]@{
+        File = $name
+        Pid = $recordedPid
+        RecordedStart = $record.processStartTime
+        ProcessFound = [bool]$process
+        ProcessName = $process.Name
+        ActualStart = if ($process.CreationDate) { $process.CreationDate.ToFileTimeUtc() }
+    }
+}
+```
+
+- **已过期**：成功查询后找不到该 PID，或者它已属于其他程序，或者两个有效启动时间相差至少 10 个 FILETIME 单位（1 微秒）。可能同时存在多条过期记录，逐条确认。
+- **身份不明或仍有效**：查询失败或证据不足时保留记录。如果 PID 和启动时间仍与活动 Codex 后台一致，核对终端和后台的用户身份及提权状态。不要通过终止 PID 指向的进程来处理这类错误。
+
+### 备份并验证普通启动
+
+暂停对此共享后台的其他启动与重试，临近操作时再核对一次 PID。把下例中的文件名单改为实际确认过期的记录。若记录在核对后变化，重新取证。
+
+```powershell
+$confirmedStale = @('daemon.pid')  # 仅列出已确认过期的文件
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss-fff'
+foreach ($name in $confirmedStale) {
+    $path = Join-Path $daemonDir $name
+    if (-not $pidRecords.ContainsKey($name) -or
+        (Get-Content -LiteralPath $path -Raw -ErrorAction Stop) -cne $pidRecords[$name]) {
+        throw "PID record changed or was not inspected: $name"
+    }
+}
+foreach ($name in $confirmedStale) {
+    Rename-Item -LiteralPath (Join-Path $daemonDir $name) -NewName "$name.stale-$stamp" -ErrorAction Stop
+}
+```
+
+保留改名后的备份。操作范围仅限这两种 PID 记录，保护 `app-server-control`、已安装的托管包、认证、配置和会话数据库。
+
+按本机 `codex app-server daemon --help` 确认子命令。依次运行 `codex app-server daemon start` 和 `codex app-server daemon version`，确认返回 `status: running`，再用原入口及原参数启动一次，省略 `--no-daemon`。如果启动仍失败，保留备份并查看新错误与新 PID 记录，避免覆盖新记录或扩大清理。没有 `start` 子命令时，直接用原入口验收。
+
+Windows standalone CLI `0.174.0` 的实测中，一条记录已无对应进程，另一条 PID 已被其他程序复用。改名备份两条记录后，共享后台恢复运行，普通 `codex` 进入交互界面。这项操作修复当时的本地状态。上游仍可能在以后出现同类过期记录，复发时重新核对。
+
 ## WSL npm 全局安装报 EACCES
 
 - **先分清权限和下载失败**：`EACCES: permission denied, mkdir '/usr/local/lib/node_modules'` 指向全局安装目录的写权限；不是 npm registry、账号登录或 Codex token 失效。先检查 `node --version`、`npm --version`、`npm config get prefix` 和当前运行环境。
