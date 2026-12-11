@@ -18,7 +18,7 @@ $package | Select-Object Name, Version, PackageFullName, InstallLocation,
     Status, IsPartiallyStaged
 
 Get-Process -Name 'ChatGPT', 'Codex' -ErrorAction SilentlyContinue |
-    Select-Object ProcessName, Id, StartTime, Path
+    Select-Object ProcessName, Id, MainWindowHandle, StartTime, Path
 
 Get-StartApps | Where-Object { $_.Name -match 'Codex|ChatGPT' } |
     Select-Object Name, AppID
@@ -30,7 +30,43 @@ Get-StartApps | Where-Object { $_.Name -match 'Codex|ChatGPT' } |
 - **查真正部署失败**：怀疑 MSIX 中断或回退时，检查 `Microsoft-Windows-AppXDeploymentServer/Operational` 的相关时间窗，提取目标包版本、事件时间和 HRESULT；也核对安装渠道及更新策略。不要默认用 `Get-AppxPackage -AllUsers`，不要公开完整事件或私有账号路径。
 - **及时采纳用户观察**：用户说重开后恢复，就核对恢复后的状态；不要为了复现旧界面反复重启、切换账号或卸载。无法确认界面变化的触发点时直接写未确定。
 
-## 确认运行环境失败在哪一步
+### 桌面包更新完成的证据
+
+- 找到有主窗口的进程，确认其可执行文件位于目标版本的 `InstallLocation` 下，并核对注册包的 `Status = Ok` 和 `IsPartiallyStaged = False`。注册新包后若窗口仍从旧目录运行，先记录新包已注册、窗口仍在使用旧版本。
+- 需要确认本次确实发生过升级时，在更新时段找新包的 `Register` 成功事件和旧版本记录。`Stage` 成功表示包已暂存，当前生效版本仍以注册和进程路径为准。核对时将应用日志的 UTC 时间和 Windows 事件的本地时间对齐。
+
+Windows PowerShell 示例，按实际更新时间调整查询范围。输出只列与 Codex 相关的包名、操作和错误码，事件细节可在本机事件查看器核对。
+
+```powershell
+$eventFilter = @{
+    LogName = 'Microsoft-Windows-AppXDeploymentServer/Operational'
+    StartTime = (Get-Date).AddHours(-6)
+}
+Get-WinEvent -FilterHashtable $eventFilter -ErrorAction SilentlyContinue |
+    Where-Object { $_.Message -match 'OpenAI\.Codex(?:_|PrimaryRuntime\.)' } |
+    Select-Object TimeCreated, Id, LevelDisplayName,
+        @{Name='Package'; Expression={
+            ([regex]::Matches($_.Message, 'OpenAI\.Codex(?:PrimaryRuntime\.v[\d-]+)?_[\d.]+_[\w]+__[\w]+').Value |
+                Select-Object -Unique) -join ', '
+        }},
+        @{Name='Operation'; Expression={
+            ([regex]::Matches($_.Message, '\b(?:Stage|Register|Add|Remove)\b').Value |
+                Select-Object -Unique) -join ', '
+        }},
+        @{Name='HRESULT'; Expression={
+            ([regex]::Matches($_.Message, '0x[0-9A-Fa-f]{8}\b').Value |
+                Select-Object -Unique) -join ', '
+        }}
+```
+
+## 传统侧栏与图标导航栏
+
+- **先确认界面差异**。查看左上角当前选中的是 ChatGPT 还是 Codex。比较同一产品、相同页面和近似窗口宽度下的展开状态。传统侧栏可以显示「ChatGPT / Codex」下拉菜单和单列项目列表。带图标导航栏的布局在最左边另有一列导航图标。下拉菜单本身是正式入口。 [ChatGPT 桌面快速入门](https://learn.chatgpt.com/docs/quickstart)
+- **同一个包可以带多套侧栏**。2026-12-11 只读核对 Windows MSIX `26.1209.2433.0` 内的 `webview.asar`，发现传统布局和带图标导航栏的布局同时存在。布局逻辑在功能开关关闭时选用传统布局，开关启用后也会根据页面等条件选择带图标栏的形态。该行为以已核对的构建为例。
+- **社区报告记录了同版切换**。Windows 用户在 MSIX `26.1023.6621.0` 上报告了不同次启动之间的布局变化，后续也报告更新后传统侧栏再次出现。报告通过只读分析复核了布局开关，未捕获受影响启动的实际开关值。单张截图可帮助识别布局，具体切换原因仍需同一实例的运行证据。 [OpenAI Codex #58023](https://github.com/openai/codex/issues/58023)
+- **按安装证据判断是否需要处理**。当桌面包和当前使用的主运行环境都已通过验收时，报告更新已生效，并单独注明当前布局与切换原因的确认程度。只有界面差异时，到此结束安装排查。
+
+## 确认运行环境安装和使用状态
 
 历史 Windows 路径如下，先验证当前版本是否仍使用它们：
 
@@ -42,9 +78,16 @@ Get-StartApps | Where-Object { $_.Name -match 'Codex|ChatGPT' } |
 | 临时目录中的 `node-runtime.tar.gz`、`payload` | 下载归档与解包内容；文件名不代表只包含 Node |
 | 同级 `codex-primary-runtime.previous-*` | 替换时保留的旧运行环境，可能仍有进程使用，不能按下载垃圾处理 |
 
-Windows 原生包/框架方式安装的运行环境可能使用其他位置。找不到上述文件时先确认安装方式，不创建空 `runtime.json` 或手工拼装目录。
+Windows 也可能将主运行环境部署为 `OpenAI.CodexPrimaryRuntime.*` Appx 包。先枚举候选包，再用当前桌面实例日志中的 `primary_runtime_selection` 定位实际使用的 `runtimeRoot`。框架路径样本的标记为 `runtimeSource=framework`、`reason=framework-active`。从该目录的 `runtime.json` 读取实际 `bundleVersion`。归档缓存可能同时存在，以本次选中的目录及版本为准。
 
-读取已安装版本，只输出必要字段：
+```powershell
+Get-AppxPackage -Name 'OpenAI.CodexPrimaryRuntime*' -PackageTypeFilter Main,Framework |
+    Select-Object Name, Version, Status, InstallLocation
+```
+
+找不到日志所示目录的元数据时，先确认安装方式及访问权限，以安装器写入的元数据为准。
+
+将下方 `$runtimeRoot` 设为日志确认的目录。示例使用归档安装的默认路径，仅读取必要的版本字段。
 
 ```powershell
 $runtimeRoot = Join-Path $env:USERPROFILE '.cache\codex-runtimes'
@@ -59,6 +102,7 @@ if (Test-Path -LiteralPath $metadata) {
 
 - `bundleVersion`、`release`、`trigger`（例如 `startup_missing`、`manual_install`）。
 - `failureStage`、`failureReason`、`networkErrorCode`、`outcome`。
+- 当前启动的 `runtimeSource`、`reason`、`runtimeRoot`，以及后续插件同步、加载或复用的结果。只在本机核对完整路径。
 - 必要时记录归档主机、版本及大小；移除 URL 的凭据、query、安装 ID 和原始调用 ID。
 - 区分 `download_archive`、解包/验证、安装后 `sync_plugins`。归档已安装后插件同步失败，不能重新归类为下载失败。
 
@@ -68,11 +112,14 @@ if (Test-Path -LiteralPath $metadata) {
 | 归档长度/哈希或解包验证失败 | 保留错误与目标版本，使用应用支持的重试重新取得包；不解包覆盖已安装目录 |
 | `failureStage=sync_plugins` | 检查对应插件同步错误、目录访问与版本兼容性；下载完成不代表整个安装完成 |
 | 只有开始/下载来源记录，没有成功或失败结果 | 继续看活动文件增长和进程，不凭一段未结束日志宣称完成或卡死 |
-| `outcome=installed` 或 `already-current` | 再核对已安装元数据与后续配置阶段；二者都通过后才报告运行环境更新完成 |
+| `outcome=installed` 或 `already-current` | 对照应用选中的 `runtimeRoot` 与该处 `runtime.json` 的目标 `bundleVersion`，核对后续插件配置或实际加载结果 |
+| 框架包显示 `NotAvailable`，或出现 `0x80073D02` | 看 Appx 事件的目标包和操作。目标包的 `Add` 与后续 `Remove` 是两次操作。移除时资源被占用，需与安装结果和当前启动选包分别核对。 |
 
 **版本样本（2026-11-04，UTC 日志日期）**：桌面注册包为 `26.1029.7803.0`，App 的 `package.json` 为 `26.1029.61003`，已安装主运行环境为 `26.1026.10807`。当时应用选取的目标为 `26.1103.20233`，存在下载连接中断记录；重开后用户确认界面恢复，但前后桌面程序包版本相同。因此只能分别确认界面恢复与运行环境下载故障，不能把后者写成前者的已证实根因。这些数字是样本，不是升级目标。
 
 后续一次下载曾持续增长到数十 MB，但约 13 分钟后仍以 `ERR_CONNECTION_CLOSED` 结束，其临时目录随后消失，已安装版本未变。这说明短探针成功、下载持续增长、临时目录消失都不能替代最终安装结果；目录消失也可能是安装器失败后的清理。该样本只定位到长时间下载连接中断，没有足够证据把断开归因于某个代理实现、CDN 节点或界面问题。
+
+**版本样本（2026-12-11）**：更新后窗口仍显示传统侧栏。Windows 为桌面包 `26.1209.2433.0` 记录了 `Register` 成功，窗口进程从该包启动，包状态为 `Ok`。主运行环境框架包 `26.1209.1414.0` 的 `Add` 成功，安装器报告目标 `bundleVersion=26.1209.12334` 已安装。尽管 Appx 查询显示运行环境为 `NotAvailable`，后续 `0x80073D02` 对应的是 `Remove`。当前启动明确选中了该框架目录，元数据版本匹配，随后复用了其插件。根据这些证据可确认本次两层更新均已生效。侧栏切换的触发原因未确定。
 
 ## 恢复与以后遇到时的处理
 
@@ -115,5 +162,6 @@ Get-ChildItem -LiteralPath $runtimeRoot -Directory -Filter 'codex-runtime-instal
 ## 官方依据与适用边界
 
 - 2026-11-04 实际 GET 核对：[Windows 桌面应用](https://learn.chatgpt.com/docs/windows/windows-app)、[Windows 部署](https://learn.chatgpt.com/docs/enterprise/windows-deployment)、[更新管理](https://learn.chatgpt.com/docs/enterprise/manage-app-updates)。部署文档说明更新需要访问 `persistent.oaistatic.com`，应用内更新与 Store/组织部署是不同来源；这些滚动文档不保证某个旧版本的内部目录结构。
+- 2026-12-11 打开核对：[ChatGPT 桌面快速入门](https://learn.chatgpt.com/docs/quickstart)、[Get-AppxPackage](https://learn.microsoft.com/en-us/powershell/module/appx/get-appxpackage)、[Microsoft MSIX 排障指南](https://learn.microsoft.com/en-us/windows/msix/msix-troubleshooting-guide)。这些是滚动文档。Microsoft 将 `0x80073D02` 定义为 `ERROR_PACKAGES_IN_USE`，涉及更新、修复、移除或重装。
 - 上述运行环境日志字段、归档临时目录与历史版本值来自已安装 App 的只读检查。没有可核实的桌面 App 上游 commit，不拿开源 CLI 的 HEAD 冒充 App 源码版本。
 - 下载文件大小、文件锁和短请求探针只是分层证据；公开分享时仅保留必要错误、通用路径和软件版本，移除账号、私有主机、OAuth 内容及原始日志。
