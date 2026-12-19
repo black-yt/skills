@@ -107,7 +107,7 @@ app server is running but is not managed by codex app-server daemon
 - **刷新命令**：刷新只替换托管包，不改变当前启动归属；命令会把当前 CLI 包复制并固定成 `releases/local-[hash]-[平台]`，旧版本目录保留可回退。
 
   ```bash
-  kill -TERM [APP_SERVER_PID]
+  # 按前述步骤正常终止后台，确认退出后再执行。等待期间不要重复发送 SIGTERM。
   codex app-server daemon update --from-cli --yes
   ```
 
