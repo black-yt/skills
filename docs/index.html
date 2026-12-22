@@ -1051,6 +1051,13 @@
         content: '### Overleaf 项目同步\n- 用浏览器开发者工具从 Overleaf 网页端复制项目 ZIP 下载链接和当前登录 Cookie，不把凭据写进仓库。\n- 使用 bundled 脚本下载 ZIP 到临时目录，默认只做 check 对比，只有 update --overwrite 才写入本地。\n- 默认不会删除本地额外文件，并忽略 .git、agent 文档、脚本和 LaTeX 缓存等本地维护内容。\n- 明确区分远端只读与写入模式，评论通过 threads/ranges 独立读取，ZIP 不包含评论。\n- 已授权时使用 Cookie + CSRF 回复、编辑本人评论、解决或重新打开线程，通过版本化 OT 修改 LaTeX 或新增源码锚点，并回读核验。'
       },
       {
+        name: 'paper-data-integrity-audit',
+        path: 'paper-data-integrity-audit/SKILL.md',
+        tags: ['论文', '科研', 'PDF', 'Python', '评测'],
+        desc: '核验论文实验数据，重放随机曲线与散点，复算误差带、基线和表格，追溯图像与视频复用。只报告有独立证据且影响实证结论的事实。',
+        content: '### 论文实验数据核验\n- 从 PDF 路径、散点和表格重建数据，保留坐标、页码与来源。\n- 复算随机流、平滑曲线、误差带、跨图变换、基线和排名，附脚本、对照测试和 51 个公开案例的检查路线。\n- 排除已披露模拟、合法复用、舍入与表述问题。'
+      },
+      {
         name: 'paper-figure-style-1',
         path: 'paper-figure-style-1/SKILL.md',
         tags: ['论文', '科研', 'PDF', 'Python', '绘图'],
