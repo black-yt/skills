@@ -1,6 +1,6 @@
 ---
 name: agent-orchestration
-description: "当任务包含大量相似工作、长时间管线或需要并行陪跑与异常修复时，组织主 Codex、原生子 agent 或 Claude Code/Atria 中层监督者，以及确定性底层执行者；控制权限、资源、证据和接管边界。"
+description: "当任务包含大量相似工作、长时间管线或需要并行陪跑与异常修复时，组织主 Codex、原生子 agent 或 Claude Code 中层监督者，以及确定性底层执行者；控制权限、资源、证据和接管边界。"
 ---
 
 # Agent 调度与持续陪跑
@@ -8,7 +8,7 @@ description: "当任务包含大量相似工作、长时间管线或需要并行
 ## 适用目标
 
 - 用于把大批任务分成可独立验收的管线，由少量持续会话监督多轮执行，提高吞吐并节约主 agent 的上下文与 token。
-- 中层可选运行时允许的原生子 agent，或以 Atria-Dawn 为后端的 Claude Code。用户说明当前 Atria 可免费使用；调用前仍应核对服务条件，并计入延迟、CPU/内存和并发成本。
+- 中层可选运行时允许的原生子 agent，或使用 Claude Code 搭配 `Atria-Dawn` 或 `Sage-S2.1-Flash`。用户说明当前 Atria 可免费使用；调用前仍应核对服务条件，并计入延迟、CPU/内存和并发成本。
 - 不为一次性小任务强行建立三层结构；先判断确定性代码、单个 agent 或现有任务调度器能否直接完成。
 
 ## 三层职责
@@ -40,7 +40,7 @@ description: "当任务包含大量相似工作、长时间管线或需要并行
 ## Claude Code 接入
 
 - 仅对子进程临时注入 `ANTHROPIC_BASE_URL`、`ANTHROPIC_AUTH_TOKEN`、`ANTHROPIC_MODEL`；不改 shell 启动文件、全局 Claude 登录或现有 provider。凭据放仓库外、权限受限的私有配置，示例只用 `[API_KEY]` 等占位符。
-- 调用前读取 [Claude Code 与 Atria](references/01_claude_code_atria.md)：按本机 `claude --help` 核对参数、做文本探针和小范围工具验证，再启动真实任务。需要长期监控时再读 [持续陪跑](references/02_long_running_supervision.md)。
+- 调用前读取 [Claude Code 模型接入](references/01_claude_code_atria.md)：按本机 `claude --help` 核对参数、做文本探针和小范围工具验证，再启动真实任务。需要长期监控时再读 [持续陪跑](references/02_long_running_supervision.md)。
 - goal、loop 等模式在这里指持续目标与监督循环，不能凭名称猜测 CLI 开关；优先使用已验证的会话续接与监督循环。
 
 ## 文件导航

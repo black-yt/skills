@@ -1,10 +1,11 @@
-# Claude Code 与 Atria-Dawn
+# Claude Code 接入 Atria-Dawn 和 Sage-S2.1-Flash
 
 ## 使用边界
 
 - 先确认目标环境已有 `claude`，读取 `claude --version`、`claude --help`。以下参数骨架在 Claude Code 2.1.296 的本机 help 中存在；升级后重新核对，不能假设永远兼容。
 - Atria-Dawn 按用户提供的接入约束只处理文本、上下文上限 512k；不传图片、截图、PDF 图像或视觉工具结果。视觉任务由其他可读图工具处理，传给 Atria 的只应是必要文字观察。
 - 申请入口：[InternAI Discovery Token Plan](https://discovery.intern-ai.org.cn/token-plan/home?tabIndex=0)。示例 endpoint 为 `https://discovery-api.intern-ai.org.cn`；模型名为 `Atria-Dawn`。服务可用性、价格和限制以申请页与实际响应为准。
+- 如选择 `Sage-S2.1-Flash`，将下方配置的 `ANTHROPIC_MODEL` 设为 `Sage-S2.1-Flash`，使用该模型对应的 API 地址和凭据，先跑一次文本预检，再验证任务所需的工具。上下文长度和输入类型以该模型的服务说明为准。
 - 外部调用是 Claude Code 工具与会话能力，不是单次问答。任务提示应说明目标、可见输入、可写输出、禁区、完成证据与何时交接。
 
 ## 临时凭据与文本探针
